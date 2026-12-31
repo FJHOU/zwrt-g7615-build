@@ -106,7 +106,14 @@ jobs:
           ENABLE_CCACHE: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ccache }}
         run: |
           cp "${CONFIG_FILE}" zwrt/.config
-          sed -i "s|^CONFIG_TARGET_zte_zx279133_DEVICE_.*=y|CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y|" zwrt/.config
+          # subtarget 由 config 自己决定（G7615 V1 = zx279132，V2/AV5 = zx279133）
+          SUB=$(sed -n 's/^CONFIG_TARGET_zte_\(zx27913[23]\)=y$/\1/p' zwrt/.config | head -n1)
+          if [ -z "${SUB}" ]; then
+            echo "::error::config 里没有 CONFIG_TARGET_zte_zx279132=y 或 zx279133=y"
+            exit 1
+          fi
+          echo "subtarget=${SUB}  device=${DEVICE}"
+          sed -i "s|^CONFIG_TARGET_zte_${SUB}_DEVICE_.*=y|CONFIG_TARGET_zte_${SUB}_DEVICE_${DEVICE}=y|" zwrt/.config
           if [ "${ENABLE_CCACHE}" = "true" ] && ! grep -q '^CONFIG_CCACHE=y' zwrt/.config; then
             printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
           fi
@@ -119,14 +126,16 @@ jobs:
           DEVICE: ${{ inputs.device || 'zte_g7615' }}
         run: |
           set -e
+          SUB=$(sed -n 's/^CONFIG_TARGET_zte_\(zx27913[23]\)=y$/\1/p' .config | head -n1)
+          echo "subtarget=${SUB}"
           echo "=== 本次生效的机型 ==="
-          grep -E '^CONFIG_TARGET_zte_zx279133_DEVICE_.*=y' .config || true
-          COUNT=$(grep -cE '^CONFIG_TARGET_zte_zx279133_DEVICE_.*=y' .config || true)
+          grep -E "^CONFIG_TARGET_zte_${SUB}_DEVICE_.*=y" .config || true
+          COUNT=$(grep -cE "^CONFIG_TARGET_zte_${SUB}_DEVICE_.*=y" .config || true)
           if [ "${COUNT}" -ne 1 ]; then
             echo "::error::expected exactly 1 device, got ${COUNT}"
             exit 1
           fi
-          if ! grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y$" .config; then
+          if ! grep -q "^CONFIG_TARGET_zte_${SUB}_DEVICE_${DEVICE}=y$" .config; then
             echo "::error::selected device is not ${DEVICE}"
             exit 1
           fi
@@ -159,7 +168,9 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p release
-          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          SUB=$(sed -n 's/^CONFIG_TARGET_zte_\(zx27913[23]\)=y$/\1/p' zwrt/.config | head -n1)
+          echo "subtarget=${SUB}"
+          find "zwrt/bin/targets/zte/${SUB}" -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
 
       - name: Publish GitHub Release
